@@ -1,0 +1,172 @@
+// Browser side of the echo test: Web Serial connection to an HC-05 with TXD wired to RXD.
+import { buildPing, splitLines, summarize } from './echo-core.mjs';
+
+const PING_COUNT = 50;
+const TIMEOUT_MS = 3000;
+const LOG_LIMIT = 200;
+
+const $ = (id) => document.getElementById(id);
+const encoder = new TextEncoder();
+
+let session = null; // { port, reader, writer, closed }
+let waiting = null; // { expected, resolve }
+let busy = false;
+
+function log(text) {
+  const lines = [...$('log').textContent.split('\n').filter(Boolean), text];
+  $('log').textContent = `${lines.slice(-LOG_LIMIT).join('\n')}\n`;
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+function render() {
+  $('connect').disabled = !('serial' in navigator) || session !== null || busy;
+  $('disconnect').disabled = session === null || busy;
+  $('ping').disabled = session === null || busy;
+  $('send').disabled = session === null || busy;
+  $('status').textContent = session ? '已連線' : '未連線';
+}
+
+function handleLine(line) {
+  if (waiting && line === waiting.expected) {
+    waiting.resolve(performance.now());
+  } else if (!line.startsWith('#')) {
+    log(`收到 ${line.trimEnd()}`);
+  }
+}
+
+async function readLoop(reader) {
+  const decoder = new TextDecoder();
+  let rest = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      const split = splitLines(rest, decoder.decode(value, { stream: true }));
+      rest = split.rest;
+      split.lines.forEach(handleLine);
+    }
+  } catch (error) {
+    log(`讀取失敗：${error.message}`);
+  }
+}
+
+async function disconnect() {
+  const current = session;
+  if (!current) return;
+  session = null;
+  try {
+    // cancel() rejects if the stream already failed; the port still has to be closed.
+    await current.reader.cancel().catch((error) => log(`讀取串流已中斷：${error.message}`));
+    await current.closed;
+    current.reader.releaseLock();
+    current.writer.releaseLock();
+    await current.port.close();
+    log('已中斷連線');
+  } catch (error) {
+    log(`中斷連線時出錯：${error.message}`);
+  }
+  render();
+}
+
+async function connect() {
+  busy = true;
+  render();
+  try {
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 9600 });
+    const reader = port.readable.getReader();
+    const writer = port.writable.getWriter();
+    session = { port, reader, writer };
+    // If the stream ends on its own (module powered off), clean up.
+    session.closed = readLoop(reader).then(() => { if (session?.reader === reader) setTimeout(disconnect); });
+    const id = port.getInfo().bluetoothServiceClassId;
+    log(id ? `已開啟藍牙序列埠 ${id}` : '已開啟序列埠（不是藍牙）');
+  } catch (error) {
+    log(`連線失敗：${error.name} ${error.message}`);
+  }
+  busy = false;
+  render();
+}
+
+async function write(text) {
+  await session.writer.write(encoder.encode(text));
+}
+
+// Send one ping and wait for the identical line. Returns the round trip in ms, or null.
+async function pingOnce(seq, size) {
+  const line = buildPing(seq, size);
+  let timer;
+  const echoed = new Promise((resolve) => {
+    waiting = { expected: line, resolve };
+    timer = setTimeout(() => resolve(null), TIMEOUT_MS);
+  });
+  const start = performance.now();
+  try {
+    await write(line);
+    const end = await echoed;
+    return end === null ? null : end - start;
+  } finally {
+    clearTimeout(timer);
+    waiting = null;
+  }
+}
+
+const ms = (value) => (value === null ? '-' : `${value.toFixed(0)} ms`);
+
+async function runPingTest() {
+  const size = Number($('size').value);
+  busy = true;
+  render();
+  let rtts = [];
+  let sent = 0;
+  try {
+    await write('\n'); // flush any half line left in the module
+    while (sent < PING_COUNT && session) {
+      const rtt = await pingOnce(sent, size);
+      sent += 1;
+      if (rtt !== null) rtts = [...rtts, rtt];
+      const s = summarize(rtts, sent);
+      $('result').textContent =
+        `${size} bytes，已送 ${s.sent}/${PING_COUNT}，收回 ${s.received}，遺失 ${s.lost}\n` +
+        `來回時間 最短 ${ms(s.min)}，中位數 ${ms(s.median)}，最長 ${ms(s.max)}`;
+      if (sent === 5 && rtts.length === 0) {
+        log('前 5 筆都沒有回音，停止。檢查 TXD 是否接到 RXD。');
+        break;
+      }
+    }
+    log($('result').textContent);
+  } catch (error) {
+    log(`測試中斷：${error.message}`);
+  }
+  busy = false;
+  render();
+}
+
+async function sendText(event) {
+  event.preventDefault();
+  const text = $('text').value;
+  if (!session || busy || !text) return;
+  try {
+    await write(`${text}\n`);
+    log(`送出 ${text}`);
+  } catch (error) {
+    log(`送出失敗：${error.message}`);
+  }
+}
+
+function showSupport() {
+  const chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/);
+  const rows = [
+    `安全連線 (HTTPS)：${window.isSecureContext ? '是' : '否'}`,
+    `Web Serial：${'serial' in navigator ? '支援' : '不支援'}`,
+    `Chrome 版本：${chrome ? chrome[1] : '不是 Chrome'}`,
+  ];
+  $('support').textContent = rows.join('\n');
+}
+
+$('connect').addEventListener('click', connect);
+$('disconnect').addEventListener('click', disconnect);
+$('ping').addEventListener('click', runPingTest);
+$('form').addEventListener('submit', sendText);
+showSupport();
+render();

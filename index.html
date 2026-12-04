@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HC-05 Web Serial 回音測試</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui, sans-serif; max-width: 36rem; margin: 0 auto; padding: 16px; }
+    h1 { font-size: 1.25rem; }
+    button, select, input { font: inherit; padding: 10px 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    input { flex: 1; min-width: 8rem; }
+    pre { white-space: pre-wrap; word-break: break-all; border: 1px solid #8888; border-radius: 6px; padding: 10px; }
+    #log { height: 14rem; overflow-y: auto; }
+  </style>
+</head>
+<body>
+  <h1>HC-05 Web Serial 回音測試</h1>
+  <p>接線：HC-05 的 TXD 接到自己的 RXD，只供 VCC 和 GND。先在手機藍牙設定完成配對。</p>
+  <pre id="support"></pre>
+
+  <div class="row">
+    <button id="connect">連接藍牙</button>
+    <button id="disconnect">中斷</button>
+    <span id="status"></span>
+  </div>
+
+  <div class="row">
+    <select id="size" aria-label="每筆大小">
+      <option value="16">16 bytes</option>
+      <option value="343">343 bytes（約一幀剪影）</option>
+    </select>
+    <button id="ping">測延遲 50 次</button>
+  </div>
+  <pre id="result">尚未測試</pre>
+
+  <form id="form" class="row">
+    <input id="text" value="hello" aria-label="要送出的文字">
+    <button id="send">送出</button>
+  </form>
+  <pre id="log" aria-live="polite"></pre>
+
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPing, splitLines, summarize } from '../echo-core.mjs';
+import { REQUEST_OPTIONS, buildPing, splitLines, summarize } from '../echo-core.mjs';
 
 test('buildPing makes a line of exactly the requested size', () => {
   for (const size of [8, 16, 343]) {
@@ -43,4 +43,10 @@ test('summarize with nothing received has no statistics', () => {
   assert.deepEqual(summarize([], 5), {
     sent: 5, received: 0, lost: 5, min: null, median: null, max: null,
   });
+});
+
+test('port request explicitly allows the Bluetooth Serial Port Profile', () => {
+  assert.deepEqual(REQUEST_OPTIONS.allowedBluetoothServiceClassIds, [
+    '00001101-0000-1000-8000-00805f9b34fb',
+  ]);
 });

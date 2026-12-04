@@ -1,5 +1,10 @@
 // Pure logic for the echo test page. No browser APIs, so Node can test it.
 
+// Standard SPP UUID, the service an HC-05 exposes.
+export const REQUEST_OPTIONS = Object.freeze({
+  allowedBluetoothServiceClassIds: ['00001101-0000-1000-8000-00805f9b34fb'],
+});
+
 const FILLER = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
 // One ping is a line of exactly `size` ASCII bytes: "#<seq>:<filler>\n".

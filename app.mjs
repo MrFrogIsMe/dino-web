@@ -1,6 +1,7 @@
 // Browser side of the echo test: Web Serial connection to an HC-05 with TXD wired to RXD.
-import { buildPing, splitLines, summarize } from './echo-core.mjs';
+import { REQUEST_OPTIONS, buildPing, splitLines, summarize } from './echo-core.mjs';
 
+const PAGE_VERSION = 2;
 const PING_COUNT = 50;
 const TIMEOUT_MS = 3000;
 const LOG_LIMIT = 200;
@@ -72,7 +73,7 @@ async function connect() {
   busy = true;
   render();
   try {
-    const port = await navigator.serial.requestPort();
+    const port = await navigator.serial.requestPort(REQUEST_OPTIONS);
     await port.open({ baudRate: 9600 });
     const reader = port.readable.getReader();
     const writer = port.writable.getWriter();
@@ -157,6 +158,7 @@ async function sendText(event) {
 function showSupport() {
   const chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/);
   const rows = [
+    `頁面版本：${PAGE_VERSION}`,
     `安全連線 (HTTPS)：${window.isSecureContext ? '是' : '否'}`,
     `Web Serial：${'serial' in navigator ? '支援' : '不支援'}`,
     `Chrome 版本：${chrome ? chrome[1] : '不是 Chrome'}`,

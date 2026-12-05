@@ -301,15 +301,27 @@ async function connectLink() {
     linkStatus('這個瀏覽器沒有 Web Serial');
     return;
   }
+  // Say which step we are in, so a hang shows where it is stuck (choosing, or opening the port).
+  linkStatus('選擇序列埠中…（Mac 選「HC-05 - 已配對」，不要選 cu.HC-05）');
+  $('connect').disabled = true;
+  let timer = 0;
   try {
     const port = await navigator.serial.requestPort(REQUEST_OPTIONS);
+    const info = port.getInfo();
+    const name = info.bluetoothServiceClassId ? '藍牙 HC-05' : '序列埠';
+    const t0 = performance.now();
+    const waited = () => ((performance.now() - t0) / 1000).toFixed(0);
+    linkStatus(`已選 ${name}，開啟中…`);
+    timer = setInterval(() => linkStatus(`已選 ${name}，開啟中… 已等 ${waited()} 秒（超過 20 秒請重開板子再試）`), 1000);
     await port.open({ baudRate: 115200 });
+    clearInterval(timer);
     link = { port, reader: port.readable.getReader(), writer: port.writable.getWriter() };
     inFlight = [];
     linkStats = { sent: 0, skipped: 0, ack: 0, nak: 0, lost: 0, noise: 0, captures: 0, rtts: [], times: [] };
-    linkStatus('已連線');
+    linkStatus(`已連線（${name}，開啟花 ${waited()} 秒）。還沒擷取背景的話先擷取，之後才會開始送剪影`);
     readAnswers(link);
   } catch (error) {
+    clearInterval(timer);
     linkStatus(`連線失敗：${error.name} ${error.message}（Mac 上偶爾要按第二次）`);
   }
   renderLink();

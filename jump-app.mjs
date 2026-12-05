@@ -12,6 +12,9 @@ const LOG_LIMIT = 18000; // CSV rows kept, about 10 min at 30 fps
 const SCALE = 6;         // silhouette canvas is 240 x 360
 const MAX_IN_FLIGHT = 4;     // frames sent but not answered by the FPGA yet
 const IN_FLIGHT_TIMEOUT = 1000;
+// The camera faces the player, so flip the spans left to right: on the big screen the
+// silhouette moves like a mirror image. Only the drawing changes; detection does not care.
+const MIRROR = true;
 const PHASE_TEXT = { NO_PERSON: '畫面裡沒有人', CALIBRATING: '校正站姿中', STANDING: '站立', AIRBORNE: '跳起' };
 
 const $ = (id) => document.getElementById(id);
@@ -48,6 +51,17 @@ function stopCamera() {
   loopId += 1;
   if (stream) stream.getTracks().forEach((t) => t.stop());
   stream = null;
+  video.srcObject = null;
+  bgFrames = null;
+  $('bg').disabled = true;
+  $('stop').disabled = true;
+}
+
+function closeCamera() {
+  stopCamera();
+  background = null;
+  detector = initialState();
+  setStatus('相機已關');
 }
 
 async function startCamera() {
@@ -69,6 +83,7 @@ async function startCamera() {
     background = null;
     detector = initialState();
     $('bg').disabled = false;
+    $('stop').disabled = false;
     setStatus(`${facing === 'user' ? '前' : '後'}鏡頭已開。按擷取背景，然後離開畫面。`);
     runLoop(loopId);
   } catch (error) {
@@ -156,7 +171,7 @@ function processFrame() {
   }
 
   const mask = silhouette(gray, background, threshold());
-  const spans = rowSpans(mask, WIDTH, HEIGHT, $('mirror').checked);
+  const spans = rowSpans(mask, WIDTH, HEIGHT, MIRROR);
   const m = measureSpans(spans);
   const r = step(detector, m, config());
   detector = r.state;
@@ -203,9 +218,9 @@ function hLine(row, color, dashed) {
 function drawSilhouette(mask, m, spans) {
   sil.fillStyle = '#111';
   sil.fillRect(0, 0, WIDTH * SCALE, HEIGHT * SCALE);
-  // What the FPGA will draw: one span per row. Spans are mirrored if the switch is on,
+  // What the FPGA will draw: one span per row. Spans are mirrored (MIRROR),
   // so undo that here to line them up with the mask.
-  const mirror = $('mirror').checked;
+  const mirror = MIRROR;
   sil.fillStyle = 'rgba(66, 133, 244, 0.45)';
   for (let y = 0; y < HEIGHT; y += 1) {
     const l = spans[y * 2];
@@ -371,7 +386,7 @@ async function readAnswers(current) {
 }
 
 function sendFrame(spans) {
-  if (!link || !$('send').checked) return;
+  if (!link) return;
   const now = performance.now();
   const alive = inFlight.filter((t) => now - t < IN_FLIGHT_TIMEOUT);
   linkStats = { ...linkStats, lost: linkStats.lost + inFlight.length - alive.length };
@@ -423,6 +438,7 @@ function exportCsv() {
 }
 
 $('start').addEventListener('click', startCamera);
+$('stop').addEventListener('click', closeCamera);
 $('flip').addEventListener('click', () => {
   facing = facing === 'environment' ? 'user' : 'environment';
   if (stream) startCamera();

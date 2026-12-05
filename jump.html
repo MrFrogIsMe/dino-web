@@ -32,6 +32,7 @@
 
   <div class="row">
     <button id="start">開相機</button>
+    <button id="stop" disabled>關相機</button>
     <button id="flip">換鏡頭</button>
     <button id="bg" disabled>擷取背景</button>
   </div>
@@ -40,8 +41,6 @@
   <div class="row">
     <button id="connect">連接藍牙</button>
     <button id="disconnect">中斷</button>
-    <label class="tick"><input id="send" type="checkbox" checked> 送剪影到 FPGA</label>
-    <label class="tick"><input id="mirror" type="checkbox" checked> 左右翻轉（像照鏡子）</label>
   </div>
   <pre id="linkStatus">藍牙未連線（只測跳躍偵測不用連）</pre>
 
@@ -60,11 +59,11 @@
 
   <div class="row">
     <label>背景差門檻 <input id="threshold" type="range" min="10" max="80" value="30"><span id="thresholdVal"></span></label>
-    <label>起跳門檻 <input id="rise" type="range" min="3" max="10" value="3"><span id="riseVal"></span></label>
+    <label>起跳門檻 <input id="rise" type="range" min="1" max="10" value="3"><span id="riseVal"></span></label>
   </div>
   <pre id="stats"></pre>
 
   <p><a href="./">回 HC-05 回音測試</a></p>
-  <script type="module" src="jump-app.mjs?v=7"></script>
+  <script type="module" src="jump-app.mjs?v=9"></script>
 </body>
 </html>

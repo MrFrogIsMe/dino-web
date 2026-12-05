@@ -4,7 +4,7 @@
 export const WIDTH = 40;
 export const HEIGHT = 60;
 
-// Same numbers as the FPGA (final/rtl/jump/jump_detect.v). marginRows is 3 + SW4..SW2 there.
+// Same numbers as the FPGA (final/rtl/jump/jump_detect.v). marginRows is 3 + SW4..SW2 - 2 x SW5 there.
 export const DEFAULT_CONFIG = Object.freeze({
   minPixels: 40,      // fewer silhouette cells than this: nobody in view
   calibFrames: 16,    // standing frames averaged before detection starts (about 0.5 s)

@@ -1,7 +1,7 @@
-// Browser side of the jump test: camera -> 40x60 gray -> silhouette -> detector -> UI.
+// Browser side of the jump test: camera -> 40x60 gray -> silhouette -> row spans -> head detector -> UI.
 import {
-  WIDTH, HEIGHT, DEFAULT_CONFIG, averageFrames, initialState, measure, silhouette, step, toGray,
-} from './jump-core.mjs?v=3';
+  WIDTH, HEIGHT, DEFAULT_CONFIG, averageFrames, initialState, measureSpans, silhouette, step, toGray,
+} from './jump-core.mjs?v=4';
 import { REQUEST_OPTIONS } from './echo-core.mjs?v=6';
 import { ACK, CAPTURE, NAK, encodeFrame, rowSpans } from './frame-core.mjs?v=2';
 
@@ -37,11 +37,7 @@ let link = null;            // { port, reader, writer }
 let inFlight = [];          // send times of frames the FPGA has not answered
 let linkStats = { sent: 0, skipped: 0, ack: 0, nak: 0, lost: 0, rtts: [], times: [] };
 
-const config = () => ({
-  ...DEFAULT_CONFIG,
-  riseRatio: Number($('rise').value) / 100,
-  returnRatio: Number($('rise').value) / 200,
-});
+const config = () => ({ ...DEFAULT_CONFIG, marginRows: Number($('rise').value) });
 const threshold = () => Number($('threshold').value);
 
 function setStatus(text) {
@@ -159,16 +155,16 @@ function processFrame() {
   }
 
   const mask = silhouette(gray, background, threshold());
-  const m = measure(mask, WIDTH, HEIGHT);
+  const spans = rowSpans(mask, WIDTH, HEIGHT, $('mirror').checked);
+  const m = measureSpans(spans);
   const r = step(detector, m, config());
   detector = r.state;
   if (r.event === 'jump') flash();
 
   history = [...history, { rise: r.rise, jump: r.event === 'jump' }].slice(-HISTORY);
   if (log.length < LOG_LIMIT) {
-    log.push([Math.round(t0), m.count, m.cy?.toFixed(2) ?? '', m.height, r.rise?.toFixed(4) ?? '', detector.phase, r.event === 'jump' ? 1 : 0]);
+    log.push([Math.round(t0), m.count, m.head ?? '', r.rise?.toFixed(3) ?? '', detector.phase, r.event === 'jump' ? 1 : 0]);
   }
-  const spans = rowSpans(mask, WIDTH, HEIGHT, $('mirror').checked);
   sendFrame(spans);
   drawSilhouette(mask, m, spans);
   drawChart();
@@ -224,15 +220,15 @@ function drawSilhouette(mask, m, spans) {
   const ready = detector.phase === 'STANDING' || detector.phase === 'AIRBORNE';
   if (ready) {
     hLine(detector.baseY, '#e53935', false);
-    hLine(detector.baseY - config().riseRatio * detector.baseH, '#fdd835', true);
+    hLine(detector.baseY - config().marginRows, '#fdd835', true);
   }
-  hLine(m.cy, '#43a047', false);
+  hLine(m.head, '#43a047', false);
 }
 
 function drawChart() {
   const { width: w, height: h } = chart.canvas;
-  const lo = -0.1;
-  const hi = 0.3;
+  const lo = -3;   // head rise in rows
+  const hi = 15;
   const yOf = (v) => h - ((v - lo) / (hi - lo)) * h;
   chart.fillStyle = '#111';
   chart.fillRect(0, 0, w, h);
@@ -245,8 +241,8 @@ function drawChart() {
     chart.stroke();
   };
   guide(0, '#666');
-  guide(config().returnRatio, '#888');
-  guide(config().riseRatio, '#fdd835');
+  guide(config().marginRows / 2, '#888');
+  guide(config().marginRows, '#fdd835');
 
   const dx = w / (HISTORY - 1);
   chart.strokeStyle = '#e53935';
@@ -285,12 +281,12 @@ function updateStats(t0, m, rise) {
   ];
   rows.push(...linkRows());
   if (m) {
-    rows.push(`剪影像素：${m.count} / ${WIDTH * HEIGHT}（${((m.count / (WIDTH * HEIGHT)) * 100).toFixed(0)}%），身高 ${m.height} 列`);
-    rows.push(`重心上升：${rise === null ? '-' : `${(rise * 100).toFixed(1)}%`}`);
+    rows.push(`剪影格數：${m.count} / ${WIDTH * HEIGHT}（${((m.count / (WIDTH * HEIGHT)) * 100).toFixed(0)}%），頭頂第 ${m.head ?? '-'} 列`);
+    rows.push(`頭頂上升：${rise === null ? '-' : `${rise.toFixed(1)} 列`}`);
   }
   $('stats').textContent = rows.join('\n');
   $('thresholdVal').textContent = threshold();
-  $('riseVal').textContent = `${$('rise').value}%`;
+  $('riseVal').textContent = `${$('rise').value} 列`;
 }
 
 // ---- Bluetooth link to the FPGA (docs/design.md section 9) ----
@@ -404,7 +400,7 @@ function resetCount() {
 }
 
 function exportCsv() {
-  const header = 'time_ms,pixels,centroid_row,body_rows,rise,phase,jump';
+  const header = 'time_ms,cells,head_row,rise_rows,phase,jump';
   const text = [header, ...log.map((r) => r.join(','))].join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));

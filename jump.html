@@ -47,7 +47,7 @@
 
   <div class="views">
     <div><video id="video" playsinline muted></video><small>原始畫面</small></div>
-    <div><canvas id="sil" width="240" height="360"></canvas><small>40x60 剪影：白色是偵測到的人，藍色是送給 FPGA 的形狀（每列左右邊界）。綠線重心，紅線站姿，黃線門檻</small></div>
+    <div><canvas id="sil" width="240" height="360"></canvas><small>40x60 剪影：白色是偵測到的人，藍色是送給 FPGA 的形狀（每列左右邊界）。綠線目前頭頂，紅線站姿頭頂，黃線起跳門檻</small></div>
   </div>
 
   <div class="row">
@@ -56,15 +56,15 @@
     <button id="csv">匯出 CSV</button>
   </div>
   <canvas id="chart" width="600" height="180"></canvas>
-  <small>重心上升量（佔身高比例），最近 5 秒。紅色直線是偵測到的跳躍。</small>
+  <small>頭頂上升幾列，最近 5 秒。黃線是起跳門檻，灰線是落地門檻，紅色直線是偵測到的跳躍。</small>
 
   <div class="row">
     <label>背景差門檻 <input id="threshold" type="range" min="10" max="80" value="30"><span id="thresholdVal"></span></label>
-    <label>起跳門檻 <input id="rise" type="range" min="2" max="20" value="6"><span id="riseVal"></span></label>
+    <label>起跳門檻 <input id="rise" type="range" min="3" max="10" value="3"><span id="riseVal"></span></label>
   </div>
   <pre id="stats"></pre>
 
   <p><a href="./">回 HC-05 回音測試</a></p>
-  <script type="module" src="jump-app.mjs?v=4"></script>
+  <script type="module" src="jump-app.mjs?v=5"></script>
 </body>
 </html>

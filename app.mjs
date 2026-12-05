@@ -1,14 +1,14 @@
 // Browser side of the echo test: Web Serial connection to an HC-05 with TXD wired to RXD.
 import {
   REQUEST_OPTIONS, buildPing, countInFlight, parseEcho, splitLines, summarize,
-} from './echo-core.mjs?v=5';
+} from './echo-core.mjs?v=6';
 
 // Bump this together with the ?v= in index.html and the import above,
 // so phones never mix a cached old file with a new one.
-const PAGE_VERSION = 5;
+const PAGE_VERSION = 6;
 const PING_COUNT = 50;
 const STREAM_SECONDS = 10;
-const MAX_IN_FLIGHT = 2;      // flow control: frames allowed on the way without an answer
+const MAX_IN_FLIGHT = 4;      // flow control: frames allowed on the way without an answer (about 130 ms at 30 fps)
 const IN_FLIGHT_TIMEOUT = 1000; // ms; an unanswered frame older than this counts as lost
 const TIMEOUT_MS = 3000;
 const LOG_LIMIT = 200;

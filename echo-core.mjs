@@ -32,6 +32,15 @@ export function summarize(rtts, sent) {
     lost: sent - n,
     min: n ? sorted[0] : null,
     median: n ? median : null,
+    p90: n ? sorted[Math.ceil(0.9 * n) - 1] : null,
     max: n ? sorted[n - 1] : null,
   };
+}
+
+// Sequence number of an echoed line, or null if it is not exactly a ping of this size.
+export function parseEcho(line, size) {
+  const match = /^#(\d+):/.exec(line);
+  if (!match) return null;
+  const seq = Number(match[1]);
+  return line === buildPing(seq, size) ? seq : null;
 }

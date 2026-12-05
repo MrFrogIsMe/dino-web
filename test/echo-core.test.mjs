@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REQUEST_OPTIONS, buildPing, splitLines, summarize } from '../echo-core.mjs';
+import { REQUEST_OPTIONS, buildPing, parseEcho, splitLines, summarize } from '../echo-core.mjs';
 
 test('buildPing makes a line of exactly the requested size', () => {
   for (const size of [8, 16, 343]) {
@@ -29,7 +29,7 @@ test('splitLines keeps an incomplete tail for the next chunk', () => {
 
 test('summarize reports loss and round-trip statistics', () => {
   assert.deepEqual(summarize([30, 10, 20, 40], 5), {
-    sent: 5, received: 4, lost: 1, min: 10, median: 25, max: 40,
+    sent: 5, received: 4, lost: 1, min: 10, median: 25, p90: 40, max: 40,
   });
 });
 
@@ -41,7 +41,7 @@ test('summarize does not reorder the input array', () => {
 
 test('summarize with nothing received has no statistics', () => {
   assert.deepEqual(summarize([], 5), {
-    sent: 5, received: 0, lost: 5, min: null, median: null, max: null,
+    sent: 5, received: 0, lost: 5, min: null, median: null, p90: null, max: null,
   });
 });
 
@@ -49,4 +49,21 @@ test('port request explicitly allows the Bluetooth Serial Port Profile', () => {
   assert.deepEqual(REQUEST_OPTIONS.allowedBluetoothServiceClassIds, [
     '00001101-0000-1000-8000-00805f9b34fb',
   ]);
+});
+
+test('summarize p90 uses the nearest rank', () => {
+  const rtts = Array.from({ length: 20 }, (_, i) => i + 1);
+  assert.equal(summarize(rtts, 20).p90, 18);
+});
+
+test('parseEcho returns the sequence number of an intact echo', () => {
+  assert.equal(parseEcho(buildPing(42, 343), 343), 42);
+});
+
+test('parseEcho rejects damaged, resized or foreign lines', () => {
+  const good = buildPing(42, 343);
+  assert.equal(parseEcho(`${good.slice(0, 100)}X${good.slice(101)}`, 343), null);
+  assert.equal(parseEcho(buildPing(42, 16), 343), null);
+  assert.equal(parseEcho('hello\n', 343), null);
+  assert.equal(parseEcho('#x:abc\n', 343), null);
 });

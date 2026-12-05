@@ -1,8 +1,10 @@
 // Browser side of the echo test: Web Serial connection to an HC-05 with TXD wired to RXD.
-import { REQUEST_OPTIONS, buildPing, splitLines, summarize } from './echo-core.mjs';
+import { REQUEST_OPTIONS, buildPing, parseEcho, splitLines, summarize } from './echo-core.mjs';
 
-const PAGE_VERSION = 2;
+const PAGE_VERSION = 3;
 const PING_COUNT = 50;
+const STREAM_FPS = 30;
+const STREAM_SECONDS = 10;
 const TIMEOUT_MS = 3000;
 const LOG_LIMIT = 200;
 
@@ -12,6 +14,7 @@ const encoder = new TextEncoder();
 let session = null; // { port, reader, writer, closed }
 let waiting = null; // { expected, resolve }
 let busy = false;
+let streaming = null; // { size, sentAt, rtts, corrupted } during the stream test
 
 function log(text) {
   const lines = [...$('log').textContent.split('\n').filter(Boolean), text];
@@ -23,11 +26,23 @@ function render() {
   $('connect').disabled = !('serial' in navigator) || session !== null || busy;
   $('disconnect').disabled = session === null || busy;
   $('ping').disabled = session === null || busy;
+  $('stream').disabled = session === null || busy;
   $('send').disabled = session === null || busy;
   $('status').textContent = session ? '已連線' : '未連線';
 }
 
 function handleLine(line) {
+  if (streaming && line.startsWith('#')) {
+    const seq = parseEcho(line, streaming.size);
+    const at = seq === null ? undefined : streaming.sentAt.get(seq);
+    if (at === undefined) {
+      streaming.corrupted += 1;
+    } else {
+      streaming.sentAt.delete(seq);
+      streaming.rtts.push(performance.now() - at);
+    }
+    return;
+  }
   if (waiting && line === waiting.expected) {
     waiting.resolve(performance.now());
   } else if (!line.startsWith('#')) {
@@ -143,6 +158,54 @@ async function runPingTest() {
   render();
 }
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+
+function showStream(st, elapsedMs, done) {
+  const s = summarize(st.rtts, st.sent);
+  const fps = st.sent / (elapsedMs / 1000);
+  $('result').textContent =
+    `${st.size} bytes 連續傳送${done ? '（完成）' : '中'}：目標 ${STREAM_FPS} fps，實際 ${fps.toFixed(1)} fps（${((fps * st.size) / 1024).toFixed(1)} KB/s）\n` +
+    `送出 ${st.sent}，來不及送而跳過 ${st.skipped}，收回 ${s.received}，遺失 ${s.lost}，內容錯誤 ${st.corrupted}\n` +
+    `來回時間 最短 ${ms(s.min)}，中位數 ${ms(s.median)}，90% 在 ${ms(s.p90)} 內，最長 ${ms(s.max)}`;
+}
+
+// Send a frame every 1/30 s without waiting for echoes, like the game will.
+// If the previous frame is still being written, drop this one instead of queueing.
+async function runStreamTest() {
+  const size = Number($('size').value);
+  const st = { size, sentAt: new Map(), rtts: [], corrupted: 0, skipped: 0, sent: 0 };
+  busy = true;
+  render();
+  let pending = null;
+  let start = 0;
+  try {
+    await write('\n');
+    streaming = st;
+    start = performance.now();
+    for (let seq = 0; seq < STREAM_FPS * STREAM_SECONDS && session; seq += 1) {
+      await sleep(start + (seq * 1000) / STREAM_FPS - performance.now());
+      if (pending) {
+        st.skipped += 1;
+      } else {
+        st.sentAt.set(seq, performance.now());
+        st.sent += 1;
+        pending = write(buildPing(seq, size)).finally(() => { pending = null; });
+      }
+      if (seq % 10 === 0) showStream(st, performance.now() - start, false);
+    }
+    const elapsed = performance.now() - start;
+    await pending;
+    await sleep(2000); // let late echoes arrive
+    showStream(st, elapsed, true);
+    log($('result').textContent);
+  } catch (error) {
+    log(`連續傳送中斷：${error.message}`);
+  }
+  streaming = null;
+  busy = false;
+  render();
+}
+
 async function sendText(event) {
   event.preventDefault();
   const text = $('text').value;
@@ -169,6 +232,7 @@ function showSupport() {
 $('connect').addEventListener('click', connect);
 $('disconnect').addEventListener('click', disconnect);
 $('ping').addEventListener('click', runPingTest);
+$('stream').addEventListener('click', runStreamTest);
 $('form').addEventListener('submit', sendText);
 showSupport();
 render();

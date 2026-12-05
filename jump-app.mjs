@@ -1,13 +1,17 @@
 // Browser side of the jump test: camera -> 40x60 gray -> silhouette -> detector -> UI.
 import {
   WIDTH, HEIGHT, DEFAULT_CONFIG, averageFrames, initialState, measure, silhouette, step, toGray,
-} from './jump-core.mjs?v=2';
+} from './jump-core.mjs?v=3';
+import { REQUEST_OPTIONS } from './echo-core.mjs?v=6';
+import { ACK, NAK, encodeFrame, rowSpans } from './frame-core.mjs?v=1';
 
 const BG_FRAMES = 15;
 const COUNTDOWN_S = 3;
 const HISTORY = 150;     // chart length, about 5 s at 30 fps
 const LOG_LIMIT = 18000; // CSV rows kept, about 10 min at 30 fps
 const SCALE = 6;         // silhouette canvas is 240 x 360
+const MAX_IN_FLIGHT = 4;     // frames sent but not answered by the FPGA yet
+const IN_FLIGHT_TIMEOUT = 1000;
 const PHASE_TEXT = { NO_PERSON: '畫面裡沒有人', CALIBRATING: '校正站姿中', STANDING: '站立', AIRBORNE: '跳起' };
 
 const $ = (id) => document.getElementById(id);
@@ -29,6 +33,9 @@ let history = [];
 let log = [];
 let frameTimes = [];
 let flashTimer = 0;
+let link = null;            // { port, reader, writer }
+let inFlight = [];          // send times of frames the FPGA has not answered
+let linkStats = { sent: 0, skipped: 0, ack: 0, nak: 0, lost: 0, rtts: [], times: [] };
 
 const config = () => ({
   ...DEFAULT_CONFIG,
@@ -150,7 +157,9 @@ function processFrame() {
   if (log.length < LOG_LIMIT) {
     log.push([Math.round(t0), m.count, m.cy?.toFixed(2) ?? '', m.height, r.rise?.toFixed(4) ?? '', detector.phase, r.event === 'jump' ? 1 : 0]);
   }
-  drawSilhouette(mask, m);
+  const spans = rowSpans(mask, WIDTH, HEIGHT, $('mirror').checked);
+  sendFrame(spans);
+  drawSilhouette(mask, m, spans);
   drawChart();
   updateStats(t0, m, r.rise);
 }
@@ -183,9 +192,20 @@ function hLine(row, color, dashed) {
   sil.setLineDash([]);
 }
 
-function drawSilhouette(mask, m) {
+function drawSilhouette(mask, m, spans) {
   sil.fillStyle = '#111';
   sil.fillRect(0, 0, WIDTH * SCALE, HEIGHT * SCALE);
+  // What the FPGA will draw: one span per row. Spans are mirrored if the switch is on,
+  // so undo that here to line them up with the mask.
+  const mirror = $('mirror').checked;
+  sil.fillStyle = 'rgba(66, 133, 244, 0.45)';
+  for (let y = 0; y < HEIGHT; y += 1) {
+    const l = spans[y * 2];
+    const r = spans[y * 2 + 1];
+    if (l > 39) continue;
+    const left = mirror ? WIDTH - 1 - r : l;
+    sil.fillRect(left * SCALE, y * SCALE, (r - l + 1) * SCALE, SCALE);
+  }
   sil.fillStyle = '#eee';
   for (let i = 0; i < mask.length; i += 1) {
     if (mask[i]) sil.fillRect((i % WIDTH) * SCALE, Math.floor(i / WIDTH) * SCALE, SCALE, SCALE);
@@ -252,6 +272,7 @@ function updateStats(t0, m, rise) {
     `相機處理速度：${frameTimes.length} fps，每幀 ${(now - t0).toFixed(1)} ms`,
     `狀態：${background ? PHASE_TEXT[detector.phase] : '還沒有背景'}`,
   ];
+  rows.push(...linkRows());
   if (m) {
     rows.push(`剪影像素：${m.count} / ${WIDTH * HEIGHT}（${((m.count / (WIDTH * HEIGHT)) * 100).toFixed(0)}%），身高 ${m.height} 列`);
     rows.push(`重心上升：${rise === null ? '-' : `${(rise * 100).toFixed(1)}%`}`);
@@ -259,6 +280,105 @@ function updateStats(t0, m, rise) {
   $('stats').textContent = rows.join('\n');
   $('thresholdVal').textContent = threshold();
   $('riseVal').textContent = `${$('rise').value}%`;
+}
+
+// ---- Bluetooth link to the FPGA (docs/design.md section 9) ----
+
+function linkStatus(text) {
+  $('linkStatus').textContent = text;
+}
+
+async function connectLink() {
+  if (!('serial' in navigator)) {
+    linkStatus('這個瀏覽器沒有 Web Serial');
+    return;
+  }
+  try {
+    const port = await navigator.serial.requestPort(REQUEST_OPTIONS);
+    await port.open({ baudRate: 115200 });
+    link = { port, reader: port.readable.getReader(), writer: port.writable.getWriter() };
+    inFlight = [];
+    linkStats = { sent: 0, skipped: 0, ack: 0, nak: 0, lost: 0, rtts: [], times: [] };
+    linkStatus('已連線');
+    readAnswers(link);
+  } catch (error) {
+    linkStatus(`連線失敗：${error.name} ${error.message}（Mac 上偶爾要按第二次）`);
+  }
+  renderLink();
+}
+
+async function disconnectLink() {
+  const current = link;
+  link = null;
+  renderLink();
+  if (!current) return;
+  try {
+    await current.reader.cancel().catch(() => {});
+    current.reader.releaseLock();
+    current.writer.releaseLock();
+    await current.port.close();
+    linkStatus('已中斷');
+  } catch (error) {
+    linkStatus(`中斷時出錯：${error.message}`);
+  }
+}
+
+async function readAnswers(current) {
+  try {
+    for (;;) {
+      const { value, done } = await current.reader.read();
+      if (done) break;
+      const now = performance.now();
+      for (const b of value) {
+        if (b !== ACK && b !== NAK) continue;
+        const [first, ...rest] = inFlight;
+        inFlight = rest;
+        linkStats = {
+          ...linkStats,
+          ack: linkStats.ack + (b === ACK ? 1 : 0),
+          nak: linkStats.nak + (b === NAK ? 1 : 0),
+          rtts: first === undefined ? linkStats.rtts : [...linkStats.rtts, now - first].slice(-90),
+        };
+      }
+    }
+  } catch (error) {
+    linkStatus(`讀取中斷：${error.message}`);
+  }
+  if (link === current) disconnectLink();
+}
+
+function sendFrame(spans) {
+  if (!link || !$('send').checked) return;
+  const now = performance.now();
+  const alive = inFlight.filter((t) => now - t < IN_FLIGHT_TIMEOUT);
+  linkStats = { ...linkStats, lost: linkStats.lost + inFlight.length - alive.length };
+  inFlight = alive;
+  if (inFlight.length >= MAX_IN_FLIGHT) {
+    linkStats = { ...linkStats, skipped: linkStats.skipped + 1 };
+    return;
+  }
+  inFlight = [...inFlight, now];
+  linkStats = {
+    ...linkStats,
+    sent: linkStats.sent + 1,
+    times: [...linkStats.times, now].filter((t) => now - t < 1000),
+  };
+  link.writer.write(encodeFrame(spans)).catch((error) => linkStatus(`送出失敗：${error.message}`));
+}
+
+function renderLink() {
+  $('connect').disabled = link !== null;
+  $('disconnect').disabled = link === null;
+}
+
+function linkRows() {
+  if (!link) return [];
+  const sorted = [...linkStats.rtts].sort((a, b) => a - b);
+  const median = sorted.length ? `${sorted[Math.floor(sorted.length / 2)].toFixed(0)} ms` : '-';
+  return [
+    `送到 FPGA：${linkStats.times.length} fps，共 ${linkStats.sent} 幀，塞車跳過 ${linkStats.skipped}`,
+    `FPGA 回覆：好 ${linkStats.ack}，壞 ${linkStats.nak}，沒回 ${linkStats.lost}，來回中位數 ${median}`,
+  ];
 }
 
 function resetCount() {
@@ -286,4 +406,7 @@ $('flip').addEventListener('click', () => {
 $('bg').addEventListener('click', captureBackground);
 $('reset').addEventListener('click', resetCount);
 $('csv').addEventListener('click', exportCsv);
+$('connect').addEventListener('click', connectLink);
+$('disconnect').addEventListener('click', disconnectLink);
+renderLink();
 updateStats(performance.now(), null, null);

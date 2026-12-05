@@ -23,6 +23,7 @@
     label { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 14rem; }
     input[type=range] { flex: 1; }
     small { opacity: 0.75; }
+    label.tick { flex: 0 0 auto; min-width: 0; }
   </style>
 </head>
 <body>
@@ -36,9 +37,17 @@
   </div>
   <pre id="status">尚未開相機</pre>
 
+  <div class="row">
+    <button id="connect">連接藍牙</button>
+    <button id="disconnect">中斷</button>
+    <label class="tick"><input id="send" type="checkbox" checked> 送剪影到 FPGA</label>
+    <label class="tick"><input id="mirror" type="checkbox" checked> 左右翻轉（像照鏡子）</label>
+  </div>
+  <pre id="linkStatus">藍牙未連線（只測跳躍偵測不用連）</pre>
+
   <div class="views">
     <div><video id="video" playsinline muted></video><small>原始畫面</small></div>
-    <div><canvas id="sil" width="240" height="360"></canvas><small>40x60 剪影：綠線重心，紅線站姿，黃線門檻</small></div>
+    <div><canvas id="sil" width="240" height="360"></canvas><small>40x60 剪影：白色是偵測到的人，藍色是送給 FPGA 的形狀（每列左右邊界）。綠線重心，紅線站姿，黃線門檻</small></div>
   </div>
 
   <div class="row">
@@ -56,6 +65,6 @@
   <pre id="stats"></pre>
 
   <p><a href="./">回 HC-05 回音測試</a></p>
-  <script type="module" src="jump-app.mjs?v=2"></script>
+  <script type="module" src="jump-app.mjs?v=3"></script>
 </body>
 </html>

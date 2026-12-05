@@ -20,6 +20,10 @@ https://mrfrogisme.github.io/dino-web/jump.html
 2. 走回畫面全身入鏡，站著不動約 0.5 秒完成校正。
 3. 跳 20 次，對照頁面上的次數；匯出 CSV 可以事後調門檻。
 
+### 送剪影給 DE10-Lite
+
+DE10-Lite 燒 `silhouette_top` 後，在跳躍偵測頁按連接藍牙。每幀 122 bytes（開頭 0xFE、60 列左右邊界、XOR 檢查碼），FPGA 每幀回 0x06 或 0x15，網頁最多讓 4 幀在路上等回覆。格式見 verilog_demo 的 docs/design.md 第 9 節。
+
 ## 測試
 
 ```

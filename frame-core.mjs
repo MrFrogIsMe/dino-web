@@ -2,14 +2,16 @@
 //   byte 0       START (0xFE)
 //   bytes 1..120 row 0..59: left edge, right edge (0..39), EMPTY (0x3F) twice for an empty row
 //   byte 121     XOR of bytes 1..120
-// The FPGA answers each frame with ACK (good) or NAK (bad). It sends CAPTURE when KEY1's
-// 3-second countdown on the big screen ends: the page then takes the background at once.
+// The FPGA answers each frame with ACK (good) or NAK (bad). It sends CAPTURE then CAPTURE_CHECK
+// when KEY1's 3-second countdown on the big screen ends: the page then takes the background at once.
+// Both bytes must arrive back to back; a lone 0x42 from line noise kept retaking the background.
 
 export const START = 0xfe;
 export const EMPTY = 0x3f;
 export const ACK = 0x06;
 export const NAK = 0x15;
 export const CAPTURE = 0x42;
+export const CAPTURE_CHECK = 0xbd; // CAPTURE inverted
 export const FRAME_BYTES = 122;
 
 // Left and right edge of the silhouette in each row. A pixel with no left or right
@@ -48,4 +50,20 @@ export function encodeFrame(spans) {
   });
   frame[FRAME_BYTES - 1] = check;
   return frame;
+}
+
+// Sort the bytes the FPGA sent back. `prev` is the last byte of the previous chunk, so a
+// CAPTURE pair split across two reads still counts. Anything else is counted as noise.
+export function parseAnswers(bytes, prev = null) {
+  const out = { acks: 0, naks: 0, captures: 0, noise: 0, prev };
+  let last = prev;
+  for (const b of bytes) {
+    if (b === ACK) out.acks += 1;
+    else if (b === NAK) out.naks += 1;
+    else if (b === CAPTURE_CHECK && last === CAPTURE) out.captures += 1;
+    else if (b !== CAPTURE) out.noise += 1;
+    if (last === CAPTURE && b !== CAPTURE_CHECK) out.noise += 1; // CAPTURE without its check byte
+    last = b;
+  }
+  return { ...out, prev: last };
 }

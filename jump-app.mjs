@@ -3,7 +3,7 @@ import {
   WIDTH, HEIGHT, DEFAULT_CONFIG, averageFrames, initialState, measureSpans, silhouette, step, toGray,
 } from './jump-core.mjs?v=4';
 import { REQUEST_OPTIONS } from './echo-core.mjs?v=6';
-import { ACK, CAPTURE, NAK, encodeFrame, rowSpans } from './frame-core.mjs?v=2';
+import { encodeFrame, parseAnswers, rowSpans } from './frame-core.mjs?v=3';
 
 const BG_FRAMES = 15;
 const COUNTDOWN_S = 3;
@@ -35,7 +35,7 @@ let frameTimes = [];
 let flashTimer = 0;
 let link = null;            // { port, reader, writer }
 let inFlight = [];          // send times of frames the FPGA has not answered
-let linkStats = { sent: 0, skipped: 0, ack: 0, nak: 0, lost: 0, rtts: [], times: [] };
+let linkStats = { sent: 0, skipped: 0, ack: 0, nak: 0, lost: 0, noise: 0, captures: 0, rtts: [], times: [] };
 
 const config = () => ({ ...DEFAULT_CONFIG, marginRows: Number($('rise').value) });
 const threshold = () => Number($('threshold').value);
@@ -108,6 +108,7 @@ function grabGray() {
 
 // KEY1 on the FPGA: the countdown already ran on the big screen, so start collecting now.
 function captureNow() {
+  if (bgFrames) return; // already collecting
   if (!stream) {
     setStatus('FPGA 要求擷取背景，但相機還沒開');
     return;
@@ -305,7 +306,7 @@ async function connectLink() {
     await port.open({ baudRate: 115200 });
     link = { port, reader: port.readable.getReader(), writer: port.writable.getWriter() };
     inFlight = [];
-    linkStats = { sent: 0, skipped: 0, ack: 0, nak: 0, lost: 0, rtts: [], times: [] };
+    linkStats = { sent: 0, skipped: 0, ack: 0, nak: 0, lost: 0, noise: 0, captures: 0, rtts: [], times: [] };
     linkStatus('已連線');
     readAnswers(link);
   } catch (error) {
@@ -331,26 +332,25 @@ async function disconnectLink() {
 }
 
 async function readAnswers(current) {
+  let prev = null; // last byte of the previous read, for a CAPTURE pair split across reads
   try {
     for (;;) {
       const { value, done } = await current.reader.read();
       if (done) break;
       const now = performance.now();
-      for (const b of value) {
-        if (b === CAPTURE) {
-          captureNow();
-          continue;
-        }
-        if (b !== ACK && b !== NAK) continue;
-        const [first, ...rest] = inFlight;
-        inFlight = rest;
-        linkStats = {
-          ...linkStats,
-          ack: linkStats.ack + (b === ACK ? 1 : 0),
-          nak: linkStats.nak + (b === NAK ? 1 : 0),
-          rtts: first === undefined ? linkStats.rtts : [...linkStats.rtts, now - first].slice(-90),
-        };
-      }
+      const r = parseAnswers(value, prev);
+      prev = r.prev;
+      const answered = inFlight.slice(0, r.acks + r.naks);
+      inFlight = inFlight.slice(r.acks + r.naks);
+      linkStats = {
+        ...linkStats,
+        ack: linkStats.ack + r.acks,
+        nak: linkStats.nak + r.naks,
+        noise: linkStats.noise + r.noise,
+        captures: linkStats.captures + r.captures,
+        rtts: [...linkStats.rtts, ...answered.map((t) => now - t)].slice(-90),
+      };
+      if (r.captures > 0) captureNow();
     }
   } catch (error) {
     linkStatus(`讀取中斷：${error.message}`);
@@ -389,6 +389,7 @@ function linkRows() {
   return [
     `送到 FPGA：${linkStats.times.length} fps，共 ${linkStats.sent} 幀，塞車跳過 ${linkStats.skipped}`,
     `FPGA 回覆：好 ${linkStats.ack}，壞 ${linkStats.nak}，沒回 ${linkStats.lost}，來回中位數 ${median}`,
+    `FPGA 叫拍背景 ${linkStats.captures} 次，看不懂的雜訊 ${linkStats.noise} 個 byte`,
   ];
 }
 

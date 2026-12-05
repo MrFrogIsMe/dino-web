@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ACK, CAPTURE, EMPTY, FRAME_BYTES, NAK, START, encodeFrame, rowSpans } from '../frame-core.mjs';
+import {
+  ACK, CAPTURE, CAPTURE_CHECK, EMPTY, FRAME_BYTES, NAK, START, encodeFrame, parseAnswers, rowSpans,
+} from '../frame-core.mjs';
 
 const W = 40;
 const H = 60;
@@ -80,4 +82,33 @@ test('encodeFrame rejects bad spans', () => {
 test('CAPTURE byte differs from ACK, NAK, START and every span value', () => {
   assert.ok(![ACK, NAK, START].includes(CAPTURE));
   assert.ok(CAPTURE > 39 && CAPTURE !== EMPTY);
+});
+
+test('parseAnswers counts ACK and NAK', () => {
+  const r = parseAnswers([ACK, ACK, NAK]);
+  assert.deepEqual([r.acks, r.naks, r.captures, r.noise], [2, 1, 0, 0]);
+});
+
+test('a lone CAPTURE byte does not take the background', () => {
+  const r = parseAnswers([ACK, CAPTURE, ACK, 0x13]);
+  assert.equal(r.captures, 0);
+  assert.equal(r.noise, 2); // CAPTURE without its check byte, and 0x13
+  assert.equal(r.acks, 2);
+});
+
+test('CAPTURE followed by CAPTURE_CHECK takes the background once', () => {
+  const r = parseAnswers([ACK, CAPTURE, CAPTURE_CHECK, ACK]);
+  assert.deepEqual([r.acks, r.captures, r.noise], [2, 1, 0]);
+});
+
+test('a CAPTURE pair split across two reads still counts', () => {
+  const a = parseAnswers([ACK, CAPTURE]);
+  assert.equal(a.captures, 0);
+  const b = parseAnswers([CAPTURE_CHECK], a.prev);
+  assert.equal(b.captures, 1);
+  assert.equal(a.noise + b.noise, 0);
+});
+
+test('a CHECK byte alone is noise', () => {
+  assert.deepEqual([parseAnswers([CAPTURE_CHECK]).captures, parseAnswers([CAPTURE_CHECK]).noise], [0, 1]);
 });

@@ -2,12 +2,14 @@
 //   byte 0       START (0xFE)
 //   bytes 1..120 row 0..59: left edge, right edge (0..39), EMPTY (0x3F) twice for an empty row
 //   byte 121     XOR of bytes 1..120
-// The FPGA answers each frame with ACK (good) or NAK (bad).
+// The FPGA answers each frame with ACK (good) or NAK (bad). It sends CAPTURE when KEY1's
+// 3-second countdown on the big screen ends: the page then takes the background at once.
 
 export const START = 0xfe;
 export const EMPTY = 0x3f;
 export const ACK = 0x06;
 export const NAK = 0x15;
+export const CAPTURE = 0x42;
 export const FRAME_BYTES = 122;
 
 // Left and right edge of the silhouette in each row. A pixel with no left or right

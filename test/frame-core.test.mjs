@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ACK, EMPTY, FRAME_BYTES, NAK, START, encodeFrame, rowSpans } from '../frame-core.mjs';
+import { ACK, CAPTURE, EMPTY, FRAME_BYTES, NAK, START, encodeFrame, rowSpans } from '../frame-core.mjs';
 
 const W = 40;
 const H = 60;
@@ -75,4 +75,9 @@ test('encodeFrame rejects bad spans', () => {
   const bad = new Uint8Array(120).fill(EMPTY);
   bad[5] = 40;
   assert.throws(() => encodeFrame(bad), RangeError);
+});
+
+test('CAPTURE byte differs from ACK, NAK, START and every span value', () => {
+  assert.ok(![ACK, NAK, START].includes(CAPTURE));
+  assert.ok(CAPTURE > 39 && CAPTURE !== EMPTY);
 });

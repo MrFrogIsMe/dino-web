@@ -3,7 +3,7 @@ import {
   WIDTH, HEIGHT, DEFAULT_CONFIG, averageFrames, initialState, measure, silhouette, step, toGray,
 } from './jump-core.mjs?v=3';
 import { REQUEST_OPTIONS } from './echo-core.mjs?v=6';
-import { ACK, NAK, encodeFrame, rowSpans } from './frame-core.mjs?v=1';
+import { ACK, CAPTURE, NAK, encodeFrame, rowSpans } from './frame-core.mjs?v=2';
 
 const BG_FRAMES = 15;
 const COUNTDOWN_S = 3;
@@ -108,6 +108,17 @@ function grabGray() {
   const sh = vw / vh > target ? vh : vw / target;
   grabCtx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, WIDTH, HEIGHT);
   return toGray(grabCtx.getImageData(0, 0, WIDTH, HEIGHT).data, WIDTH, HEIGHT);
+}
+
+// KEY1 on the FPGA: the countdown already ran on the big screen, so start collecting now.
+function captureNow() {
+  if (!stream) {
+    setStatus('FPGA 要求擷取背景，但相機還沒開');
+    return;
+  }
+  $('bg').disabled = true;
+  bgFrames = [];
+  setStatus('FPGA 要求擷取背景：擷取中，不要進入畫面');
 }
 
 function captureBackground() {
@@ -330,6 +341,10 @@ async function readAnswers(current) {
       if (done) break;
       const now = performance.now();
       for (const b of value) {
+        if (b === CAPTURE) {
+          captureNow();
+          continue;
+        }
         if (b !== ACK && b !== NAK) continue;
         const [first, ...rest] = inFlight;
         inFlight = rest;

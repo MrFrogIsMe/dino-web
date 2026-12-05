@@ -1,7 +1,9 @@
 // Browser side of the echo test: Web Serial connection to an HC-05 with TXD wired to RXD.
-import { REQUEST_OPTIONS, buildPing, parseEcho, splitLines, summarize } from './echo-core.mjs';
+import { REQUEST_OPTIONS, buildPing, parseEcho, splitLines, summarize } from './echo-core.mjs?v=4';
 
-const PAGE_VERSION = 3;
+// Bump this together with the ?v= in index.html and the import above,
+// so phones never mix a cached old file with a new one.
+const PAGE_VERSION = 4;
 const PING_COUNT = 50;
 const STREAM_FPS = 30;
 const STREAM_SECONDS = 10;

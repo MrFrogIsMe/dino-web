@@ -1,7 +1,7 @@
 // Browser side of the jump test: camera -> 40x60 gray -> silhouette -> detector -> UI.
 import {
   WIDTH, HEIGHT, DEFAULT_CONFIG, averageFrames, initialState, measure, silhouette, step, toGray,
-} from './jump-core.mjs';
+} from './jump-core.mjs?v=2';
 
 const BG_FRAMES = 15;
 const COUNTDOWN_S = 3;

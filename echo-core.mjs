@@ -44,3 +44,8 @@ export function parseEcho(line, size) {
   const seq = Number(match[1]);
   return line === buildPing(seq, size) ? seq : null;
 }
+
+// Frames sent but not echoed yet, ignoring ones older than timeoutMs (treated as lost).
+export function countInFlight(sentTimes, now, timeoutMs) {
+  return [...sentTimes].filter((t) => now - t < timeoutMs).length;
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { REQUEST_OPTIONS, buildPing, parseEcho, splitLines, summarize } from '../echo-core.mjs';
+import { REQUEST_OPTIONS, buildPing, countInFlight, parseEcho, splitLines, summarize } from '../echo-core.mjs';
 
 test('buildPing makes a line of exactly the requested size', () => {
   for (const size of [8, 16, 343]) {
@@ -66,4 +66,10 @@ test('parseEcho rejects damaged, resized or foreign lines', () => {
   assert.equal(parseEcho(buildPing(42, 16), 343), null);
   assert.equal(parseEcho('hello\n', 343), null);
   assert.equal(parseEcho('#x:abc\n', 343), null);
+});
+
+test('countInFlight counts unanswered frames that are not yet given up on', () => {
+  // sent at 0, 500, 900 ms; at 1200 ms with a 1000 ms timeout the first is given up
+  assert.equal(countInFlight([0, 500, 900], 1200, 1000), 2);
+  assert.equal(countInFlight([], 1200, 1000), 0);
 });

@@ -30,10 +30,20 @@
   <div class="row">
     <select id="size" aria-label="每筆大小">
       <option value="16">16 bytes</option>
-      <option value="343">343 bytes（約一幀剪影）</option>
+      <option value="120">120 bytes（剪影只送每列左右邊界）</option>
+      <option value="343">343 bytes（完整 40x60 剪影）</option>
     </select>
     <button id="ping">測延遲 50 次</button>
-    <button id="stream">連續傳送 30 fps 10 秒</button>
+  </div>
+  <div class="row">
+    <select id="fps" aria-label="每秒幾幀">
+      <option value="10">10 fps</option>
+      <option value="15">15 fps</option>
+      <option value="20">20 fps</option>
+      <option value="30" selected>30 fps</option>
+    </select>
+    <label><input id="flow" type="checkbox" checked> 流量控制</label>
+    <button id="stream">連續傳送 10 秒</button>
   </div>
   <pre id="result">尚未測試</pre>
 
@@ -45,6 +55,6 @@
 
   <p><a href="jump.html">跳躍偵測測試</a></p>
 
-  <script type="module" src="app.mjs?v=4"></script>
+  <script type="module" src="app.mjs?v=5"></script>
 </body>
 </html>

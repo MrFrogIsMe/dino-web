@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>跳躍偵測測試</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 0 auto; padding: 16px; }
+    h1 { font-size: 1.25rem; margin: 0 0 8px; }
+    button, input, select { font: inherit; }
+    button { padding: 10px 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+    .views { display: flex; gap: 8px; align-items: flex-start; }
+    .views > div { flex: 1; min-width: 0; }
+    video, canvas { display: block; width: 100%; border-radius: 6px; background: #000; }
+    .mirror { transform: scaleX(-1); }
+    #sil { image-rendering: pixelated; }
+    #count { font-size: 2.5rem; font-weight: 700; padding: 4px 16px; border-radius: 8px; transition: background 0.15s; }
+    #count.flash { background: #e53935; color: #fff; }
+    pre { white-space: pre-wrap; border: 1px solid #8888; border-radius: 6px; padding: 10px; margin: 8px 0; }
+    label { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 14rem; }
+    input[type=range] { flex: 1; }
+    small { opacity: 0.75; }
+  </style>
+</head>
+<body>
+  <h1>跳躍偵測測試</h1>
+  <p><small>手機直拿，站在約 2.5 m 外全身入鏡。先按擷取背景並離開畫面 3 秒，再走回來站好。</small></p>
+
+  <div class="row">
+    <button id="start">開相機</button>
+    <button id="flip">換鏡頭</button>
+    <button id="bg" disabled>擷取背景</button>
+  </div>
+  <pre id="status">尚未開相機</pre>
+
+  <div class="views">
+    <div><video id="video" playsinline muted></video><small>原始畫面</small></div>
+    <div><canvas id="sil" width="240" height="360"></canvas><small>40x60 剪影：綠線重心，紅線站姿，黃線門檻</small></div>
+  </div>
+
+  <div class="row">
+    <span>偵測到</span><span id="count">0</span><span>次</span>
+    <button id="reset">歸零</button>
+    <button id="csv">匯出 CSV</button>
+  </div>
+  <canvas id="chart" width="600" height="180"></canvas>
+  <small>重心上升量（佔身高比例），最近 5 秒。紅色直線是偵測到的跳躍。</small>
+
+  <div class="row">
+    <label>背景差門檻 <input id="threshold" type="range" min="10" max="80" value="30"><span id="thresholdVal"></span></label>
+    <label>起跳門檻 <input id="rise" type="range" min="2" max="20" value="6"><span id="riseVal"></span></label>
+  </div>
+  <pre id="stats"></pre>
+
+  <p><a href="./">回 HC-05 回音測試</a></p>
+  <script type="module" src="jump-app.mjs"></script>
+</body>
+</html>

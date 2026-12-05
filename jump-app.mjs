@@ -1,0 +1,289 @@
+// Browser side of the jump test: camera -> 40x60 gray -> silhouette -> detector -> UI.
+import {
+  WIDTH, HEIGHT, DEFAULT_CONFIG, averageFrames, initialState, measure, silhouette, step, toGray,
+} from './jump-core.mjs';
+
+const BG_FRAMES = 15;
+const COUNTDOWN_S = 3;
+const HISTORY = 150;     // chart length, about 5 s at 30 fps
+const LOG_LIMIT = 18000; // CSV rows kept, about 10 min at 30 fps
+const SCALE = 6;         // silhouette canvas is 240 x 360
+const PHASE_TEXT = { NO_PERSON: '畫面裡沒有人', CALIBRATING: '校正站姿中', STANDING: '站立', AIRBORNE: '跳起' };
+
+const $ = (id) => document.getElementById(id);
+const video = $('video');
+const sil = $('sil').getContext('2d');
+const chart = $('chart').getContext('2d');
+const grab = document.createElement('canvas');
+grab.width = WIDTH;
+grab.height = HEIGHT;
+const grabCtx = grab.getContext('2d', { willReadFrequently: true });
+
+let stream = null;
+let facing = 'environment';
+let loopId = 0;
+let background = null;
+let bgFrames = null;  // array while collecting the background
+let detector = initialState();
+let history = [];
+let log = [];
+let frameTimes = [];
+let flashTimer = 0;
+
+const config = () => ({
+  ...DEFAULT_CONFIG,
+  riseRatio: Number($('rise').value) / 100,
+  returnRatio: Number($('rise').value) / 200,
+});
+const threshold = () => Number($('threshold').value);
+
+function setStatus(text) {
+  $('status').textContent = text;
+}
+
+function stopCamera() {
+  loopId += 1;
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+}
+
+async function startCamera() {
+  stopCamera();
+  if (!navigator.mediaDevices?.getUserMedia) {
+    setStatus('這個瀏覽器不能開相機（需要 HTTPS 和支援 getUserMedia 的瀏覽器）');
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
+    });
+    video.srcObject = stream;
+    await video.play();
+    const mirror = facing === 'user';
+    video.classList.toggle('mirror', mirror);
+    $('sil').classList.toggle('mirror', mirror);
+    background = null;
+    detector = initialState();
+    $('bg').disabled = false;
+    setStatus(`${facing === 'user' ? '前' : '後'}鏡頭已開。按擷取背景，然後離開畫面。`);
+    runLoop(loopId);
+  } catch (error) {
+    setStatus(`相機啟動失敗：${error.name} ${error.message}`);
+  }
+}
+
+function runLoop(id) {
+  const next = () => {
+    if (id !== loopId) return;
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(tick);
+    else requestAnimationFrame(tick);
+  };
+  const tick = () => {
+    if (id !== loopId) return;
+    try {
+      processFrame();
+    } catch (error) {
+      setStatus(`處理畫面出錯：${error.message}`);
+    }
+    next();
+  };
+  next();
+}
+
+// Center-crop the camera image to 2:3 and shrink it to 40x60 gray.
+function grabGray() {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (!vw || !vh) return null;
+  const target = WIDTH / HEIGHT;
+  const sw = vw / vh > target ? vh * target : vw;
+  const sh = vw / vh > target ? vh : vw / target;
+  grabCtx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, WIDTH, HEIGHT);
+  return toGray(grabCtx.getImageData(0, 0, WIDTH, HEIGHT).data, WIDTH, HEIGHT);
+}
+
+function captureBackground() {
+  $('bg').disabled = true;
+  let left = COUNTDOWN_S;
+  const countdown = () => {
+    if (left > 0) {
+      setStatus(`離開畫面，${left} 秒後擷取背景`);
+      left -= 1;
+      setTimeout(countdown, 1000);
+    } else {
+      bgFrames = [];
+      setStatus('擷取背景中，不要進入畫面');
+    }
+  };
+  countdown();
+}
+
+function processFrame() {
+  const t0 = performance.now();
+  const gray = grabGray();
+  if (!gray) return;
+
+  if (bgFrames) {
+    bgFrames = [...bgFrames, gray];
+    if (bgFrames.length >= BG_FRAMES) {
+      background = averageFrames(bgFrames);
+      bgFrames = null;
+      detector = initialState();
+      $('bg').disabled = false;
+      setStatus('背景完成。走進畫面站好，約 0.5 秒校正後就可以跳。');
+    }
+  }
+  if (!background) {
+    drawGray(gray);
+    updateStats(t0, null, null);
+    return;
+  }
+
+  const mask = silhouette(gray, background, threshold());
+  const m = measure(mask, WIDTH, HEIGHT);
+  const r = step(detector, m, config());
+  detector = r.state;
+  if (r.event === 'jump') flash();
+
+  history = [...history, { rise: r.rise, jump: r.event === 'jump' }].slice(-HISTORY);
+  if (log.length < LOG_LIMIT) {
+    log.push([Math.round(t0), m.count, m.cy?.toFixed(2) ?? '', m.height, r.rise?.toFixed(4) ?? '', detector.phase, r.event === 'jump' ? 1 : 0]);
+  }
+  drawSilhouette(mask, m);
+  drawChart();
+  updateStats(t0, m, r.rise);
+}
+
+function flash() {
+  $('count').textContent = detector.jumps;
+  $('count').classList.add('flash');
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => $('count').classList.remove('flash'), 300);
+}
+
+function drawGray(gray) {
+  for (let i = 0; i < gray.length; i += 1) {
+    const v = gray[i];
+    sil.fillStyle = `rgb(${v},${v},${v})`;
+    sil.fillRect((i % WIDTH) * SCALE, Math.floor(i / WIDTH) * SCALE, SCALE, SCALE);
+  }
+}
+
+function hLine(row, color, dashed) {
+  if (row === null || !Number.isFinite(row)) return;
+  const y = (row + 0.5) * SCALE;
+  sil.strokeStyle = color;
+  sil.lineWidth = 3;
+  sil.setLineDash(dashed ? [10, 8] : []);
+  sil.beginPath();
+  sil.moveTo(0, y);
+  sil.lineTo(WIDTH * SCALE, y);
+  sil.stroke();
+  sil.setLineDash([]);
+}
+
+function drawSilhouette(mask, m) {
+  sil.fillStyle = '#111';
+  sil.fillRect(0, 0, WIDTH * SCALE, HEIGHT * SCALE);
+  sil.fillStyle = '#eee';
+  for (let i = 0; i < mask.length; i += 1) {
+    if (mask[i]) sil.fillRect((i % WIDTH) * SCALE, Math.floor(i / WIDTH) * SCALE, SCALE, SCALE);
+  }
+  const ready = detector.phase === 'STANDING' || detector.phase === 'AIRBORNE';
+  if (ready) {
+    hLine(detector.baseY, '#e53935', false);
+    hLine(detector.baseY - config().riseRatio * detector.baseH, '#fdd835', true);
+  }
+  hLine(m.cy, '#43a047', false);
+}
+
+function drawChart() {
+  const { width: w, height: h } = chart.canvas;
+  const lo = -0.1;
+  const hi = 0.3;
+  const yOf = (v) => h - ((v - lo) / (hi - lo)) * h;
+  chart.fillStyle = '#111';
+  chart.fillRect(0, 0, w, h);
+  const guide = (v, color) => {
+    chart.strokeStyle = color;
+    chart.lineWidth = 1;
+    chart.beginPath();
+    chart.moveTo(0, yOf(v));
+    chart.lineTo(w, yOf(v));
+    chart.stroke();
+  };
+  guide(0, '#666');
+  guide(config().returnRatio, '#888');
+  guide(config().riseRatio, '#fdd835');
+
+  const dx = w / (HISTORY - 1);
+  chart.strokeStyle = '#e53935';
+  chart.lineWidth = 2;
+  chart.beginPath();
+  history.forEach((p, i) => {
+    if (!p.jump) return;
+    chart.moveTo(i * dx, 0);
+    chart.lineTo(i * dx, h);
+  });
+  chart.stroke();
+
+  chart.strokeStyle = '#43a047';
+  chart.beginPath();
+  let pen = false;
+  history.forEach((p, i) => {
+    const x = i * dx;
+    if (p.rise === null) {
+      pen = false;
+      return;
+    }
+    const y = yOf(Math.max(lo, Math.min(hi, p.rise)));
+    if (pen) chart.lineTo(x, y);
+    else chart.moveTo(x, y);
+    pen = true;
+  });
+  chart.stroke();
+}
+
+function updateStats(t0, m, rise) {
+  const now = performance.now();
+  frameTimes = [...frameTimes, now].filter((t) => now - t < 1000);
+  const rows = [
+    `相機處理速度：${frameTimes.length} fps，每幀 ${(now - t0).toFixed(1)} ms`,
+    `狀態：${background ? PHASE_TEXT[detector.phase] : '還沒有背景'}`,
+  ];
+  if (m) {
+    rows.push(`剪影像素：${m.count} / ${WIDTH * HEIGHT}（${((m.count / (WIDTH * HEIGHT)) * 100).toFixed(0)}%），身高 ${m.height} 列`);
+    rows.push(`重心上升：${rise === null ? '-' : `${(rise * 100).toFixed(1)}%`}`);
+  }
+  $('stats').textContent = rows.join('\n');
+  $('thresholdVal').textContent = threshold();
+  $('riseVal').textContent = `${$('rise').value}%`;
+}
+
+function resetCount() {
+  detector = Object.freeze({ ...detector, jumps: 0 });
+  $('count').textContent = '0';
+  history = [];
+  log = [];
+}
+
+function exportCsv() {
+  const header = 'time_ms,pixels,centroid_row,body_rows,rise,phase,jump';
+  const text = [header, ...log.map((r) => r.join(','))].join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+  a.download = `jump-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+$('start').addEventListener('click', startCamera);
+$('flip').addEventListener('click', () => {
+  facing = facing === 'environment' ? 'user' : 'environment';
+  if (stream) startCamera();
+});
+$('bg').addEventListener('click', captureBackground);
+$('reset').addEventListener('click', resetCount);
+$('csv').addEventListener('click', exportCsv);
+updateStats(performance.now(), null, null);
